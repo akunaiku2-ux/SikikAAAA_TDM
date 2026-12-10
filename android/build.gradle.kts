@@ -13,31 +13,24 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.drdisagree.teledrive"
+        applicationId = "com.custom.teledrive"
         minSdk = 26
         targetSdk = 37
         versionCode = libs.versions.appVersionCode.get().toInt()
         versionName = libs.versions.appVersion.get()
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        ndk {
+            abiFilters += listOf("arm64-v8a")
+        }
     }
-
-    val splitAbis = providers.gradleProperty("splitAbis").orNull?.toBoolean() ?: true
-    val targetAbi = (providers.gradleProperty("abi").orNull
-        ?: providers.gradleProperty("android.injected.build.abi").orNull)
-        ?.substringBefore(',')
-        ?.takeIf { it.isNotBlank() }
 
     splits {
         abi {
-            isEnable = splitAbis || targetAbi != null
+            isEnable = true
             reset()
-            if (targetAbi != null) {
-                include(targetAbi)
-            } else {
-                include("arm64-v8a", "armeabi-v7a", "x86", "x86_64")
-            }
-            isUniversalApk = splitAbis && targetAbi == null
+            include("arm64-v8a")
+            isUniversalApk = false
         }
     }
 
@@ -85,7 +78,7 @@ android {
     }
     packaging {
         jniLibs {
-            useLegacyPackaging = false
+            useLegacyPackaging = true
         }
     }
 }

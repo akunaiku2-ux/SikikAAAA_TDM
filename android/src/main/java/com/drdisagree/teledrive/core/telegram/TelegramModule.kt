@@ -7,4 +7,6 @@ import org.koin.dsl.module
 val telegramModule = module {
     singleOf(::TdLibTelegramClient) bind TelegramClient::class
     singleOf(::TelegramPacer)
+    single { BotScheduler() }
+    single<BotPoolClient> { TdLibBotPoolManager(get(), get(), get()) }
 }
