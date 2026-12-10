@@ -100,26 +100,22 @@ class Aria2EngineService : Service() {
         )
 
         runCatching {
-            val builder = ProcessBuilder(cmd).redirectErrorStream(true)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                builder.redirectOutput(ProcessBuilder.Redirect.DISCARD)
-            }
-            val started = builder.start()
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-                Thread {
-                    runCatching {
-                        started.inputStream.use { stream ->
-                            val buf = ByteArray(4096)
-                            while (stream.read(buf) != -1) {
-                                // Drain to prevent OS pipe buffer deadlock
-                            }
+            val started = ProcessBuilder(cmd)
+                .redirectErrorStream(true)
+                .start()
+            Thread {
+                runCatching {
+                    started.inputStream.use { stream ->
+                        val buf = ByteArray(4096)
+                        while (stream.read(buf) != -1) {
+                            // Drain output to prevent OS pipe buffer deadlock
                         }
                     }
-                }.apply {
-                    isDaemon = true
-                    name = "aria2-stdout-drain"
-                    start()
                 }
+            }.apply {
+                isDaemon = true
+                name = "aria2-stdout-drain"
+                start()
             }
             process = started
             rpcClient = Aria2JsonRpcClient(rpcPort, rpcSecret)
