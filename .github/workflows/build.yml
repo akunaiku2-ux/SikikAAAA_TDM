@@ -24,6 +24,8 @@ jobs:
   android:
     name: Android arm64-v8a
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
 
@@ -120,3 +122,22 @@ jobs:
           name: TeleDrive-Custom-arm64-v8a-release
           path: android/build/outputs/apk/release/*.apk
           if-no-files-found: error
+
+      - name: Publish GitHub Release (arm64-v8a APKs)
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.7.1-custom-arm64
+          name: TeleDrive Custom v1.7.1 (arm64-v8a)
+          body: |
+            Custom Android `arm64-v8a` build with:
+            - Multi-Account Telegram (`API_ID` + `API_HASH` per account, auto-save, switcher)
+            - Channel Admin Multi-Bot Pool (TDLib MTProto)
+            - Built-in Aria2 Download Engine (`libaria2c.so` `arm64-v8a`)
+            - Media3 FFmpeg audio decoder
+
+            **Install tip:** Use the `debug` APK for direct installation (pre-signed with debug key), or sign the `release` APK with your own keystore.
+          draft: false
+          files: |
+            android/build/outputs/apk/debug/*.apk
+            android/build/outputs/apk/release/*.apk
