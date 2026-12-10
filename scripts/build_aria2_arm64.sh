@@ -132,8 +132,7 @@ LDFLAGS="-L${PREFIX}/lib -static-libstdc++" \
   --without-libcares \
   --enable-bittorrent \
   --enable-metalink \
-  --enable-websocket \
-  ARIA2_STATIC=yes
+  --enable-websocket
 make -j"${NPROC}" -C src aria2c
 "${STRIP}" src/aria2c
 cp src/aria2c "${OUT_BIN}"
