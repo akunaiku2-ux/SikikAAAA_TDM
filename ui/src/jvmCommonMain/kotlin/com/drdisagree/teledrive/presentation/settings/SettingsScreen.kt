@@ -258,7 +258,7 @@ fun SettingsScreen(
                                 )
                             }
                             is TelegramAuthState.WaitingForPassword -> {
-                                if (currentAuth.passwordHint.isNotBlank()) {
+                                if (!currentAuth.passwordHint.isNullOrBlank()) {
                                     Text(
                                         "Hint: ${currentAuth.passwordHint}",
                                         style = MaterialTheme.typography.bodySmall,
