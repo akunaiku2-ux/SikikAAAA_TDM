@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cancel
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
@@ -109,6 +110,10 @@ import com.drdisagree.teledrive.resources.transfers_section_paused
 import com.drdisagree.teledrive.resources.transfers_uploads_downloads_appear_here
 import org.jetbrains.compose.resources.pluralStringResource
 import org.jetbrains.compose.resources.stringResource
+import com.drdisagree.teledrive.core.aria2.Aria2Controller
+import com.drdisagree.teledrive.presentation.components.Aria2AddDownloadSheet
+import kotlinx.coroutines.launch
+import org.koin.compose.getKoin
 import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -118,9 +123,22 @@ fun TransfersScreen(
     viewModel: TransfersViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val koin = getKoin()
+    val aria2Controller = remember { koin.getOrNull<Aria2Controller>() }
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var showAria2Sheet by remember { mutableStateOf(false) }
     var confirmClearFinished by remember { mutableStateOf(false) }
     var confirmCancelAll by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+
+    if (showAria2Sheet && aria2Controller != null) {
+        Aria2AddDownloadSheet(
+            onDismiss = { showAria2Sheet = false },
+            onStartDownload = { source, mode, encrypt ->
+                scope.launch { aria2Controller.addDownload(source, mode, encrypt) }
+            }
+        )
+    }
 
     if (confirmClearFinished) {
         ConfirmDialog(
@@ -170,6 +188,16 @@ fun TransfersScreen(
                     }
                 },
                 actions = {
+                    if (aria2Controller != null) {
+                        GlassToolbarItem {
+                            IconButton(onClick = { showAria2Sheet = true }) {
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = "Add Aria2 Download"
+                                )
+                            }
+                        }
+                    }
                     GlassToolbarItem {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             if (state.active.isNotEmpty()) {
