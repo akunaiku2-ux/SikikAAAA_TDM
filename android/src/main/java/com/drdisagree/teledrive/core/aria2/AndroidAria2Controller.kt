@@ -119,7 +119,7 @@ class AndroidAria2Controller(
                                 val totalLen = obj["totalLength"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
                                     ?: task.totalBytes
                                 val completedLen = obj["completedLength"]?.jsonPrimitive?.contentOrNull?.toLongOrNull()
-                                    ?: task.completedBytes
+                                    ?: task.downloadedBytes
                                 val speed = obj["downloadSpeed"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
                                 val errMsg = obj["errorMessage"]?.jsonPrimitive?.contentOrNull
                                     ?.takeIf { it.isNotBlank() }
@@ -133,7 +133,7 @@ class AndroidAria2Controller(
                                     "active" -> Aria2TaskStatus.ACTIVE
                                     "waiting" -> Aria2TaskStatus.WAITING
                                     "paused" -> Aria2TaskStatus.PAUSED
-                                    "complete" -> Aria2TaskStatus.COMPLETE
+                                    "complete" -> Aria2TaskStatus.COMPLETED
                                     "error" -> Aria2TaskStatus.ERROR
                                     "removed" -> Aria2TaskStatus.REMOVED
                                     else -> task.status
@@ -144,7 +144,7 @@ class AndroidAria2Controller(
                                             existing.copy(
                                                 fileName = resolvedName,
                                                 totalBytes = totalLen.coerceAtLeast(0L),
-                                                completedBytes = completedLen.coerceAtLeast(0L),
+                                                downloadedBytes = completedLen.coerceAtLeast(0L),
                                                 downloadSpeedBytesPerSec = speed.coerceAtLeast(0L),
                                                 status = mappedStatus,
                                                 errorMessage = errMsg,

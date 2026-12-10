@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cancel
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -352,7 +353,7 @@ fun TransfersScreen(
                                         )
                                         val speedKb = task.downloadSpeedBytesPerSec / 1024L
                                         val pct = if (task.totalBytes > 0L) {
-                                            ((task.completedBytes * 100L) / task.totalBytes).coerceIn(0L, 100L)
+                                            ((task.downloadedBytes * 100L) / task.totalBytes).coerceIn(0L, 100L)
                                         } else {
                                             0L
                                         }
@@ -386,7 +387,7 @@ fun TransfersScreen(
                                 if (task.totalBytes > 0L && task.status == com.drdisagree.teledrive.domain.model.Aria2TaskStatus.ACTIVE) {
                                     Spacer(Modifier.height(6.dp))
                                     androidx.compose.material3.LinearProgressIndicator(
-                                        progress = { (task.completedBytes.toFloat() / task.totalBytes.toFloat()).coerceIn(0f, 1f) },
+                                        progress = { task.progress },
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
