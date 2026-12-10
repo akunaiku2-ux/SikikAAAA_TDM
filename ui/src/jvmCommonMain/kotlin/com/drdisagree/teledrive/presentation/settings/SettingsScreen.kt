@@ -43,7 +43,10 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drdisagree.teledrive.core.account.AccountDirectoryLayout
 import com.drdisagree.teledrive.core.telegram.BotPoolClient
+import com.drdisagree.teledrive.core.telegram.TelegramAuthState
+import com.drdisagree.teledrive.core.telegram.TelegramClient
 import com.drdisagree.teledrive.core.telegram.TelegramCredentials
+import com.drdisagree.teledrive.domain.model.AccountAuthStatus
 import com.drdisagree.teledrive.domain.model.AccountProfile
 import com.drdisagree.teledrive.domain.repository.AccountRegistry
 import com.drdisagree.teledrive.domain.repository.BotPoolRepository
@@ -73,6 +76,7 @@ fun SettingsScreen(
 ) {
     val koinScope = currentKoinScope()
     val accountRegistry = remember(koinScope) { koinScope.getOrNull<AccountRegistry>() }
+    val telegramClient = remember(koinScope) { koinScope.getOrNull<TelegramClient>() }
     val botPoolRepository = remember(koinScope) { koinScope.getOrNull<BotPoolRepository>() }
     val botPoolClient = remember(koinScope) { koinScope.getOrNull<BotPoolClient>() }
     val scope = rememberCoroutineScope()
@@ -83,6 +87,8 @@ fun SettingsScreen(
         ?: remember { mutableStateOf(AccountDirectoryLayout.DEFAULT_ACCOUNT_ID) }
     val activeAccount by accountRegistry?.activeAccount?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(null) }
+    val authState by telegramClient?.authState?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf<TelegramAuthState>(TelegramAuthState.Uninitialized) }
     val botPoolSettings by botPoolRepository?.settings?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(com.drdisagree.teledrive.domain.model.BotPoolSettings()) }
     val bots by remember(activeAccountId) {
@@ -93,6 +99,8 @@ fun SettingsScreen(
     var showAccountSheet by remember { mutableStateOf(false) }
     var showAddAccountDialog by remember { mutableStateOf(false) }
     var editingAccount by remember { mutableStateOf<AccountProfile?>(null) }
+    var loginAccountId by remember { mutableStateOf<String?>(null) }
+    var loginError by remember { mutableStateOf<String?>(null) }
     var showBotPoolSheet by remember { mutableStateOf(false) }
 
     if (showAccountSheet && accountRegistry != null) {
@@ -101,16 +109,34 @@ fun SettingsScreen(
             activeAccountId = activeAccountId,
             onDismiss = { showAccountSheet = false },
             onSelectAccount = { profile ->
-                scope.launch { accountRegistry.switchAccount(profile.accountId) }
                 showAccountSheet = false
+                scope.launch {
+                    accountRegistry.switchAccount(profile.accountId)
+                    val hash = runCatching { accountRegistry.decryptApiHash(profile) }.getOrNull()
+                    if (hash != null && telegramClient != null) {
+                        telegramClient.switchAccount(
+                            profile.accountId,
+                            TelegramCredentials(profile.apiId, hash)
+                        )
+                        if (profile.authStatus != AccountAuthStatus.READY) {
+                            loginAccountId = profile.accountId
+                            loginError = null
+                            showAddAccountDialog = true
+                        }
+                    }
+                }
             },
             onAddAccount = {
                 editingAccount = null
+                loginAccountId = null
+                loginError = null
                 showAccountSheet = false
                 showAddAccountDialog = true
             },
             onEditCredentials = { profile ->
                 editingAccount = profile
+                loginAccountId = null
+                loginError = null
                 showAccountSheet = false
                 showAddAccountDialog = true
             },
@@ -125,50 +151,247 @@ fun SettingsScreen(
             mutableStateOf(editingAccount?.apiId?.toString().orEmpty())
         }
         var apiHashInput by remember(editingAccount) { mutableStateOf("") }
+        var phoneInput by remember(loginAccountId) { mutableStateOf("") }
+        var codeInput by remember(loginAccountId) { mutableStateOf("") }
+        var passwordInput by remember(loginAccountId) { mutableStateOf("") }
+        var busy by remember { mutableStateOf(false) }
+
+        androidx.compose.runtime.LaunchedEffect(loginAccountId, authState) {
+            val activeLoginId = loginAccountId ?: return@LaunchedEffect
+            if (authState is TelegramAuthState.Ready && telegramClient != null) {
+                val user = runCatching { telegramClient.getCurrentUser() }.getOrNull()
+                if (user != null) {
+                    val fullName = listOf(user.firstName, user.lastName)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                    accountRegistry.markAccountReady(
+                        accountId = activeLoginId,
+                        telegramUserId = user.id,
+                        displayName = fullName,
+                        username = user.username,
+                        phoneNumber = user.phoneNumber,
+                        avatarPath = null
+                    )
+                }
+                busy = false
+                loginAccountId = null
+                showAddAccountDialog = false
+            } else if (authState is TelegramAuthState.Failed) {
+                busy = false
+                loginError = (authState as TelegramAuthState.Failed).message
+            } else if (
+                authState is TelegramAuthState.WaitingForPhoneNumber ||
+                authState is TelegramAuthState.WaitingForCode ||
+                authState is TelegramAuthState.WaitingForPassword
+            ) {
+                busy = false
+            }
+        }
+
+        val inAuthFlow = loginAccountId != null
         AlertDialog(
-            onDismissRequest = { showAddAccountDialog = false },
+            onDismissRequest = {
+                if (!busy) {
+                    loginAccountId = null
+                    showAddAccountDialog = false
+                }
+            },
             title = {
-                Text(if (editingAccount == null) "Add Telegram Account" else "Edit API Credentials")
+                val titleText = when {
+                    editingAccount != null && !inAuthFlow -> "Edit API Credentials"
+                    !inAuthFlow -> "Add Telegram Account"
+                    authState is TelegramAuthState.WaitingForPhoneNumber -> "Enter Phone Number"
+                    authState is TelegramAuthState.WaitingForCode -> "Enter Verification Code"
+                    authState is TelegramAuthState.WaitingForPassword -> "Enter 2FA Password"
+                    else -> "Connecting to Telegram..."
+                }
+                Text(titleText)
             },
             text = {
                 Column {
-                    OutlinedTextField(
-                        value = apiIdInput,
-                        onValueChange = { apiIdInput = it.filter(Char::isDigit) },
-                        label = { Text("API_ID") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = apiHashInput,
-                        onValueChange = { apiHashInput = it.trim() },
-                        label = { Text("API_HASH") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                    if (!inAuthFlow) {
+                        OutlinedTextField(
+                            value = apiIdInput,
+                            onValueChange = { apiIdInput = it.filter(Char::isDigit) },
+                            label = { Text("API_ID") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        OutlinedTextField(
+                            value = apiHashInput,
+                            onValueChange = { apiHashInput = it.trim() },
+                            label = { Text("API_HASH") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    } else {
+                        when (val currentAuth = authState) {
+                            is TelegramAuthState.WaitingForPhoneNumber -> {
+                                Text(
+                                    "Include country code (e.g. +6281234567890)",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = phoneInput,
+                                    onValueChange = { phoneInput = it.trim() },
+                                    label = { Text("Phone Number") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            is TelegramAuthState.WaitingForCode -> {
+                                Text(
+                                    "Enter the OTP code sent to ${currentAuth.phoneNumber}",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                OutlinedTextField(
+                                    value = codeInput,
+                                    onValueChange = { codeInput = it.filter(Char::isDigit) },
+                                    label = { Text("OTP Code") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            is TelegramAuthState.WaitingForPassword -> {
+                                if (currentAuth.passwordHint.isNotBlank()) {
+                                    Text(
+                                        "Hint: ${currentAuth.passwordHint}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Spacer(Modifier.height(8.dp))
+                                }
+                                OutlinedTextField(
+                                    value = passwordInput,
+                                    onValueChange = { passwordInput = it },
+                                    label = { Text("2FA Password") },
+                                    singleLine = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                            else -> {
+                                Text(
+                                    "Initializing isolated Telegram session...",
+                                    style = MaterialTheme.typography.bodyMedium
+                                )
+                            }
+                        }
+                    }
+                    loginError?.let { err ->
+                        Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             },
             confirmButton = {
                 TextButton(
+                    enabled = !busy,
                     onClick = {
-                        val idInt = apiIdInput.toIntOrNull()
-                        if (idInt != null && apiHashInput.length >= 16) {
+                        loginError = null
+                        if (!inAuthFlow) {
+                            val idInt = apiIdInput.toIntOrNull()
+                            if (idInt == null || apiHashInput.length < 16) {
+                                loginError = "Please enter a valid numeric API_ID and API_HASH"
+                                return@TextButton
+                            }
+                            busy = true
                             scope.launch {
                                 val target = editingAccount
                                 if (target != null) {
                                     accountRegistry.updateAccountCredentials(target.accountId, idInt, apiHashInput)
+                                    busy = false
+                                    showAddAccountDialog = false
                                 } else {
-                                    accountRegistry.saveOrUpdatePendingAccount(idInt, apiHashInput)
+                                    val saved = accountRegistry.saveOrUpdatePendingAccount(idInt, apiHashInput)
+                                    loginAccountId = saved.accountId
+                                    if (telegramClient != null) {
+                                        telegramClient.switchAccount(
+                                            saved.accountId,
+                                            TelegramCredentials(idInt, apiHashInput)
+                                        )
+                                    } else {
+                                        busy = false
+                                        showAddAccountDialog = false
+                                    }
                                 }
                             }
-                            showAddAccountDialog = false
+                        } else if (telegramClient != null) {
+                            when (authState) {
+                                is TelegramAuthState.WaitingForPhoneNumber -> {
+                                    if (phoneInput.length < 6) {
+                                        loginError = "Enter a valid phone number with country code"
+                                        return@TextButton
+                                    }
+                                    busy = true
+                                    scope.launch {
+                                        runCatching { telegramClient.submitPhoneNumber(phoneInput) }
+                                            .onFailure {
+                                                busy = false
+                                                loginError = it.message ?: "Failed to submit phone number"
+                                            }
+                                    }
+                                }
+                                is TelegramAuthState.WaitingForCode -> {
+                                    if (codeInput.isBlank()) {
+                                        loginError = "Enter the OTP code"
+                                        return@TextButton
+                                    }
+                                    busy = true
+                                    scope.launch {
+                                        runCatching { telegramClient.submitCode(codeInput) }
+                                            .onFailure {
+                                                busy = false
+                                                loginError = it.message ?: "Invalid OTP code"
+                                            }
+                                    }
+                                }
+                                is TelegramAuthState.WaitingForPassword -> {
+                                    if (passwordInput.isBlank()) {
+                                        loginError = "Enter your 2FA password"
+                                        return@TextButton
+                                    }
+                                    busy = true
+                                    scope.launch {
+                                        runCatching { telegramClient.submitPassword(passwordInput) }
+                                            .onFailure {
+                                                busy = false
+                                                loginError = it.message ?: "Invalid 2FA password"
+                                            }
+                                    }
+                                }
+                                else -> Unit
+                            }
                         }
                     }
-                ) { Text("Save") }
+                ) {
+                    val btnLabel = when {
+                        editingAccount != null && !inAuthFlow -> "Save"
+                        !inAuthFlow -> "Continue"
+                        authState is TelegramAuthState.WaitingForPhoneNumber -> "Send Code"
+                        authState is TelegramAuthState.WaitingForCode -> "Verify"
+                        authState is TelegramAuthState.WaitingForPassword -> "Unlock"
+                        else -> "Wait..."
+                    }
+                    Text(btnLabel)
+                }
             },
             dismissButton = {
-                TextButton(onClick = { showAddAccountDialog = false }) { Text("Cancel") }
+                TextButton(
+                    onClick = {
+                        busy = false
+                        loginAccountId = null
+                        showAddAccountDialog = false
+                    }
+                ) { Text("Cancel") }
             }
         )
     }
