@@ -63,7 +63,7 @@ import com.drdisagree.teledrive.resources.common_back
 import com.drdisagree.teledrive.resources.settings
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
-import org.koin.compose.getKoin
+import org.koin.compose.currentKoinScope
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -71,10 +71,10 @@ fun SettingsScreen(
     onBack: (() -> Unit)?,
     onOpenSection: (SettingsSectionType) -> Unit
 ) {
-    val koin = getKoin()
-    val accountRegistry = remember { koin.getOrNull<AccountRegistry>() }
-    val botPoolRepository = remember { koin.getOrNull<BotPoolRepository>() }
-    val botPoolClient = remember { koin.getOrNull<BotPoolClient>() }
+    val koinScope = currentKoinScope()
+    val accountRegistry = remember(koinScope) { koinScope.getOrNull<AccountRegistry>() }
+    val botPoolRepository = remember(koinScope) { koinScope.getOrNull<BotPoolRepository>() }
+    val botPoolClient = remember(koinScope) { koinScope.getOrNull<BotPoolClient>() }
     val scope = rememberCoroutineScope()
 
     val accounts by accountRegistry?.accounts?.collectAsStateWithLifecycle()

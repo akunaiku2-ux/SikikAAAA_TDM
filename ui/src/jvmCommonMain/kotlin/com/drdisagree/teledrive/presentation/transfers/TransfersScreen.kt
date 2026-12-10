@@ -113,7 +113,7 @@ import org.jetbrains.compose.resources.stringResource
 import com.drdisagree.teledrive.core.aria2.Aria2Controller
 import com.drdisagree.teledrive.presentation.components.Aria2AddDownloadSheet
 import kotlinx.coroutines.launch
-import org.koin.compose.getKoin
+import org.koin.compose.currentKoinScope
 import org.koin.compose.viewmodel.koinViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -123,8 +123,8 @@ fun TransfersScreen(
     viewModel: TransfersViewModel = koinViewModel()
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val koin = getKoin()
-    val aria2Controller = remember { koin.getOrNull<Aria2Controller>() }
+    val koinScope = currentKoinScope()
+    val aria2Controller = remember(koinScope) { koinScope.getOrNull<Aria2Controller>() }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var showAria2Sheet by remember { mutableStateOf(false) }
     var confirmClearFinished by remember { mutableStateOf(false) }
