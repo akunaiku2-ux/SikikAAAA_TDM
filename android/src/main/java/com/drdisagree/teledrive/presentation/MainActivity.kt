@@ -20,9 +20,11 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
+import com.drdisagree.teledrive.core.aria2.Aria2Controller
 import com.drdisagree.teledrive.core.common.AppNotifications
 import com.drdisagree.teledrive.core.files.PendingShare
 import com.drdisagree.teledrive.core.media.PipController
+import com.drdisagree.teledrive.domain.model.Aria2DestinationMode
 import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.presentation.platform.LauncherIconSwitcher
 import com.drdisagree.teledrive.presentation.platform.ProvidePlatformActions
@@ -102,6 +104,7 @@ class MainActivity : FragmentActivity() {
     }
 
     private val pendingShare: PendingShare by inject()
+    private val aria2Controller: Aria2Controller by inject()
 
     private val destination = MutableStateFlow<String?>(null)
 
@@ -112,6 +115,18 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        val viewUri = intent?.takeIf { it.action == Intent.ACTION_VIEW }?.data
+        if (viewUri != null && viewUri.scheme.equals("magnet", ignoreCase = true)) {
+            lifecycleScope.launch {
+                aria2Controller.addDownload(
+                    source = viewUri.toString(),
+                    destinationMode = Aria2DestinationMode.SAVE_LOCAL,
+                    encryptUpload = false
+                )
+            }
+            destination.value = AppNotifications.DESTINATION_TRANSFERS
+            return
+        }
         val shared = sharedUris(intent)
         val sharedText = intent?.takeIf { it.action == Intent.ACTION_SEND }
             ?.getStringExtra(Intent.EXTRA_TEXT)

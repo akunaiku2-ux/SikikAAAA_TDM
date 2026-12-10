@@ -2,6 +2,7 @@ package com.drdisagree.teledrive.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.drdisagree.teledrive.core.account.MultiAccountSessionGuard
 import com.drdisagree.teledrive.core.common.AppResult
 import com.drdisagree.teledrive.core.security.AppLockManager
 import com.drdisagree.teledrive.core.telegram.TelegramAuthState
@@ -105,10 +106,21 @@ class AppViewModel(
         }
         checkForUpdate()
         telegramAuthRepository.sessionRevoked
-            .onEach { if (uiState.value.onboardingComplete) _sessionRevoked.value = true }
+            .onEach {
+                if (uiState.value.onboardingComplete && !MultiAccountSessionGuard.inAccountAuthFlow.value) {
+                    _sessionRevoked.value = true
+                }
+            }
             .launchIn(viewModelScope)
-        combine(telegramAuthRepository.authState, uiState) { auth, ui ->
-            !ui.loading && ui.onboardingComplete && auth == TelegramAuthState.WaitingForPhoneNumber
+        combine(
+            telegramAuthRepository.authState,
+            uiState,
+            MultiAccountSessionGuard.inAccountAuthFlow
+        ) { auth, ui, inMultiAccountFlow ->
+            !inMultiAccountFlow &&
+                !ui.loading &&
+                ui.onboardingComplete &&
+                auth == TelegramAuthState.WaitingForPhoneNumber
         }
             .filter { it }
             .onEach { _sessionRevoked.value = true }
