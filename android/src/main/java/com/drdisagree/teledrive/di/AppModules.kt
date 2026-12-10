@@ -1,5 +1,6 @@
 package com.drdisagree.teledrive.di
 
+import com.drdisagree.teledrive.core.aria2.aria2Module
 import com.drdisagree.teledrive.core.common.commonModule
 import com.drdisagree.teledrive.core.crypto.cryptoModule
 import com.drdisagree.teledrive.core.dispatchers.dispatchersModule
@@ -26,6 +27,7 @@ import com.drdisagree.teledrive.domain.usecase.useCaseModule
 import com.drdisagree.teledrive.presentation.presentationModule
 
 val appModules = listOf(
+    aria2Module,
     commonModule,
     cryptoModule,
     dispatchersModule,
