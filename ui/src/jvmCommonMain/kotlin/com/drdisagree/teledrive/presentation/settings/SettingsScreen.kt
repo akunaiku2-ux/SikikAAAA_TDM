@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.drdisagree.teledrive.core.account.AccountDirectoryLayout
+import com.drdisagree.teledrive.core.account.MultiAccountSessionGuard
 import com.drdisagree.teledrive.core.telegram.BotPoolClient
 import com.drdisagree.teledrive.core.telegram.TelegramAuthState
 import com.drdisagree.teledrive.core.telegram.TelegramClient
@@ -111,18 +112,21 @@ fun SettingsScreen(
             onSelectAccount = { profile ->
                 showAccountSheet = false
                 scope.launch {
-                    accountRegistry.switchAccount(profile.accountId)
                     val hash = runCatching { accountRegistry.decryptApiHash(profile) }.getOrNull()
                     if (hash != null && telegramClient != null) {
-                        telegramClient.switchAccount(
-                            profile.accountId,
-                            TelegramCredentials(profile.apiId, hash)
-                        )
                         if (profile.authStatus != AccountAuthStatus.READY) {
+                            MultiAccountSessionGuard.beginAccountAuthFlow()
                             loginAccountId = profile.accountId
                             loginError = null
                             showAddAccountDialog = true
                         }
+                        accountRegistry.switchAccount(profile.accountId)
+                        telegramClient.switchAccount(
+                            profile.accountId,
+                            TelegramCredentials(profile.apiId, hash)
+                        )
+                    } else {
+                        accountRegistry.switchAccount(profile.accountId)
                     }
                 }
             },
@@ -176,6 +180,7 @@ fun SettingsScreen(
                 busy = false
                 loginAccountId = null
                 showAddAccountDialog = false
+                MultiAccountSessionGuard.endAccountAuthFlow()
             } else if (authState is TelegramAuthState.Failed) {
                 busy = false
                 loginError = (authState as TelegramAuthState.Failed).message
@@ -312,6 +317,7 @@ fun SettingsScreen(
                                     showAddAccountDialog = false
                                 } else {
                                     val saved = accountRegistry.saveOrUpdatePendingAccount(idInt, apiHashInput)
+                                    MultiAccountSessionGuard.beginAccountAuthFlow()
                                     loginAccountId = saved.accountId
                                     if (telegramClient != null) {
                                         telegramClient.switchAccount(
@@ -321,6 +327,7 @@ fun SettingsScreen(
                                     } else {
                                         busy = false
                                         showAddAccountDialog = false
+                                        MultiAccountSessionGuard.endAccountAuthFlow()
                                     }
                                 }
                             }
@@ -390,6 +397,7 @@ fun SettingsScreen(
                         busy = false
                         loginAccountId = null
                         showAddAccountDialog = false
+                        MultiAccountSessionGuard.endAccountAuthFlow()
                     }
                 ) { Text("Cancel") }
             }

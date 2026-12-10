@@ -110,6 +110,7 @@ class TdLibTelegramClient(
 
     override suspend fun switchAccount(accountId: String, credentials: TelegramCredentials) {
         clientMutex.withLock {
+            signingOut = true
             client?.let { existing -> runCatching { existing.send(TdApi.Close()) { } } }
             client = null
             currentAccountId = accountId
