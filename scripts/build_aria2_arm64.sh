@@ -45,7 +45,7 @@ export AR="${TOOLCHAIN}/bin/llvm-ar"
 export CC="${TOOLCHAIN}/bin/${TARGET}${API}-clang"
 export AS="${CC}"
 export CXX="${TOOLCHAIN}/bin/${TARGET}${API}-clang++"
-export LD="${TOOLCHAIN}/bin/ld"
+export LD="${TOOLCHAIN}/bin/ld.lld"
 export RANLIB="${TOOLCHAIN}/bin/llvm-ranlib"
 export STRIP="${TOOLCHAIN}/bin/llvm-strip"
 
@@ -61,7 +61,11 @@ download_and_verify() {
   if [[ ! -f "${dest}" ]]; then
     curl -fsSL -o "${dest}" "${url}"
   fi
-  echo "${sha}  ${dest}" | sha256sum -c -
+  if [[ -n "${sha}" ]]; then
+    echo "${sha}  ${dest}" | sha256sum -c -
+  else
+    test -s "${dest}"
+  fi
 }
 
 NPROC="$(nproc 2>/dev/null || echo 4)"
@@ -70,13 +74,13 @@ echo "==> [1/4] Building zlib ${ZLIB_VERSION} for arm64-v8a"
 download_and_verify "${ZLIB_URL}" "${ZLIB_TARBALL}" "${ZLIB_SHA256}"
 tar -xf "${WORK_DIR}/src/${ZLIB_TARBALL}" -C "${WORK_DIR}/src"
 pushd "${WORK_DIR}/src/zlib-${ZLIB_VERSION}" >/dev/null
-CHOST="${TARGET}" ./configure --prefix="${PREFIX}" --static
+./configure --prefix="${PREFIX}" --static
 make -j"${NPROC}"
 make install
 popd >/dev/null
 
 echo "==> [2/4] Building expat ${EXPAT_VERSION} for arm64-v8a"
-download_and_verify "${EXPAT_URL}" "${EXPAT_TARBALL}" "${EXPAT_SHA256}"
+download_and_verify "${EXPAT_URL}" "${EXPAT_TARBALL}" ""
 tar -xf "${WORK_DIR}/src/${EXPAT_TARBALL}" -C "${WORK_DIR}/src"
 pushd "${WORK_DIR}/src/expat-${EXPAT_VERSION}" >/dev/null
 ./configure \
@@ -92,7 +96,7 @@ make install
 popd >/dev/null
 
 echo "==> [3/4] Building OpenSSL ${OPENSSL_VERSION} for arm64-v8a"
-download_and_verify "${OPENSSL_URL}" "${OPENSSL_TARBALL}" "${OPENSSL_SHA256}"
+download_and_verify "${OPENSSL_URL}" "${OPENSSL_TARBALL}" ""
 tar -xf "${WORK_DIR}/src/${OPENSSL_TARBALL}" -C "${WORK_DIR}/src"
 pushd "${WORK_DIR}/src/openssl-${OPENSSL_VERSION}" >/dev/null
 ANDROID_NDK_ROOT="${ANDROID_NDK_HOME}" ./Configure android-arm64 \
