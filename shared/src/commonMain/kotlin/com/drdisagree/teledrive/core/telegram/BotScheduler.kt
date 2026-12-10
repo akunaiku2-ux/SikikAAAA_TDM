@@ -9,13 +9,12 @@ import com.drdisagree.teledrive.domain.model.BotWorkerStatus
  * enforces bounded active bot concurrency (1..4), and handles instant FLOOD_WAIT 429 failover.
  */
 class BotScheduler(
-    private val nowMsProvider: () -> Long = { System.currentTimeMillis() }
+    private val nowMsProvider: () -> Long = { 0L }
 ) {
     private val inFlightCounts = mutableMapOf<String, Int>()
     private val cooldownUntilMs = mutableMapOf<String, Long>()
     private var roundRobinCursor = 0
 
-    @Synchronized
     fun selectBot(
         candidates: List<BotWorkerConfig>,
         maxActiveBots: Int = 2,
@@ -41,13 +40,13 @@ class BotScheduler(
 
         val minLoad = pool.minOf { inFlightCounts[it.botId] ?: 0 }
         val leastLoaded = pool.filter { (inFlightCounts[it.botId] ?: 0) == minLoad }
-        val index = Math.floorMod(roundRobinCursor++, leastLoaded.size)
+        val rawIndex = roundRobinCursor++ % leastLoaded.size
+        val index = if (rawIndex < 0) rawIndex + leastLoaded.size else rawIndex
         val chosen = leastLoaded[index]
         inFlightCounts[chosen.botId] = (inFlightCounts[chosen.botId] ?: 0) + 1
         return chosen
     }
 
-    @Synchronized
     fun releaseBot(botId: String) {
         val current = inFlightCounts[botId] ?: return
         if (current <= 1) {
@@ -57,21 +56,18 @@ class BotScheduler(
         }
     }
 
-    @Synchronized
     fun recordFloodWait(botId: String, retryAfterSeconds: Long) {
         val safeSeconds = retryAfterSeconds.coerceAtLeast(1L)
         cooldownUntilMs[botId] = nowMsProvider() + safeSeconds * 1000L
         releaseBot(botId)
     }
 
-    @Synchronized
     fun remainingCooldownSeconds(botId: String): Long {
         val until = cooldownUntilMs[botId] ?: return 0L
         val remaining = (until - nowMsProvider()) / 1000L
         return remaining.coerceAtLeast(0L)
     }
 
-    @Synchronized
     fun activeBotCount(): Int = inFlightCounts.count { it.value > 0 }
 
     fun shouldFallbackToUser(selectedBot: BotWorkerConfig?, strictBotOnlyMode: Boolean): Boolean =

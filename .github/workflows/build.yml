@@ -52,7 +52,7 @@ jobs:
         uses: ./.github/actions/build-ffmpeg-decoder
 
       - name: Run unit tests
-        run: ./gradlew :shared:testDebugUnitTest :android:testDebugUnitTest
+        run: ./gradlew testDebugUnitTest
 
       - name: Decode keystore (if configured)
         id: keystore
