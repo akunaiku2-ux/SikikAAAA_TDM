@@ -132,8 +132,8 @@ LDFLAGS="-L${PREFIX}/lib -static-libstdc++" \
   --without-libcares \
   --enable-bittorrent \
   --enable-metalink \
-  --enable-websocket
-make -j"${NPROC}" -C src aria2c
+  --disable-websocket
+make -j"${NPROC}"
 "${STRIP}" src/aria2c
 cp src/aria2c "${OUT_BIN}"
 chmod 755 "${OUT_BIN}"
