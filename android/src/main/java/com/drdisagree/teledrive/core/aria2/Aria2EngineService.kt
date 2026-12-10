@@ -105,7 +105,7 @@ class Aria2EngineService : Service() {
                 .start()
             rpcClient = Aria2JsonRpcClient(rpcPort, rpcSecret)
             activeClient = rpcClient
-            SafeLog.i(TAG, "Started aria2c daemon on 127.0.0.1:$rpcPort")
+            SafeLog.d(TAG, "Started aria2c daemon on 127.0.0.1:$rpcPort")
         }.onFailure { e ->
             SafeLog.e(TAG, "Failed to start aria2c daemon", e)
         }

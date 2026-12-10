@@ -244,7 +244,7 @@ class TdLibBotPoolManager(
                 session.client,
                 TdApi.DownloadFile(doc.document.id, 32, offset, limit, true)
             )
-            val part = sendTd<TdApi.FilePart>(
+            val part = sendTd<TdApi.Data>(
                 session.client,
                 TdApi.ReadFilePart(doc.document.id, offset, limit)
             )
