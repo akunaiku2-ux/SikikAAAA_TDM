@@ -51,6 +51,7 @@ import com.drdisagree.teledrive.domain.model.AccountAuthStatus
 import com.drdisagree.teledrive.domain.model.AccountProfile
 import com.drdisagree.teledrive.domain.repository.AccountRegistry
 import com.drdisagree.teledrive.domain.repository.BotPoolRepository
+import com.drdisagree.teledrive.domain.repository.SettingsRepository
 import com.drdisagree.teledrive.presentation.components.AccountSwitcherPill
 import com.drdisagree.teledrive.presentation.components.AccountSwitcherSheet
 import com.drdisagree.teledrive.presentation.components.BotPoolSettingsSheet
@@ -78,6 +79,7 @@ fun SettingsScreen(
     val koinScope = currentKoinScope()
     val accountRegistry = remember(koinScope) { koinScope.getOrNull<AccountRegistry>() }
     val telegramClient = remember(koinScope) { koinScope.getOrNull<TelegramClient>() }
+    val settingsRepository = remember(koinScope) { koinScope.getOrNull<SettingsRepository>() }
     val botPoolRepository = remember(koinScope) { koinScope.getOrNull<BotPoolRepository>() }
     val botPoolClient = remember(koinScope) { koinScope.getOrNull<BotPoolClient>() }
     val scope = rememberCoroutineScope()
@@ -90,19 +92,75 @@ fun SettingsScreen(
         ?: remember { mutableStateOf(null) }
     val authState by telegramClient?.authState?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf<TelegramAuthState>(TelegramAuthState.Uninitialized) }
+    val userPrefs by settingsRepository?.preferences?.collectAsStateWithLifecycle(
+        initialValue = com.drdisagree.teledrive.domain.model.UserPreferences()
+    ) ?: remember { mutableStateOf(com.drdisagree.teledrive.domain.model.UserPreferences()) }
+    val storageChatId = userPrefs.storageChatId ?: 0L
     val botPoolSettings by botPoolRepository?.settings?.collectAsStateWithLifecycle()
         ?: remember { mutableStateOf(com.drdisagree.teledrive.domain.model.BotPoolSettings()) }
-    val bots by remember(activeAccountId) {
-        botPoolRepository?.observeBots(activeAccountId, 0L)
+    val bots by remember(activeAccountId, storageChatId) {
+        botPoolRepository?.observeBots(activeAccountId, storageChatId)
             ?: kotlinx.coroutines.flow.flowOf(emptyList())
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+
+    // Auto-seed the primary logged-in account into AccountRegistry if not yet registered.
+    androidx.compose.runtime.LaunchedEffect(accounts.isEmpty(), authState) {
+        if (accounts.isEmpty() && authState is TelegramAuthState.Ready && accountRegistry != null && settingsRepository != null && telegramClient != null) {
+            val creds = runCatching { settingsRepository.getTelegramCredentials() }.getOrNull()
+            val user = runCatching { telegramClient.getCurrentUser() }.getOrNull()
+            if (creds != null && user != null) {
+                val saved = accountRegistry.saveOrUpdatePendingAccount(creds.apiId, creds.apiHash)
+                val fullName = listOf(user.firstName, user.lastName)
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ")
+                accountRegistry.markAccountReady(
+                    accountId = saved.accountId,
+                    telegramUserId = user.id,
+                    displayName = fullName,
+                    username = user.username,
+                    phoneNumber = user.phoneNumber,
+                    avatarPath = null
+                )
+            }
+        }
+    }
 
     var showAccountSheet by remember { mutableStateOf(false) }
     var showAddAccountDialog by remember { mutableStateOf(false) }
     var editingAccount by remember { mutableStateOf<AccountProfile?>(null) }
     var loginAccountId by remember { mutableStateOf<String?>(null) }
+    var previousAccountId by remember { mutableStateOf<String?>(null) }
     var loginError by remember { mutableStateOf<String?>(null) }
     var showBotPoolSheet by remember { mutableStateOf(false) }
+
+    fun cancelAddAccountAuthFlow() {
+        val prevId = previousAccountId
+        val wasInAuthFlow = loginAccountId != null
+        loginAccountId = null
+        previousAccountId = null
+        showAddAccountDialog = false
+        if (wasInAuthFlow && telegramClient != null) {
+            scope.launch {
+                val prevProfile = accounts.firstOrNull { it.accountId == prevId }
+                val prevHash = prevProfile?.let { runCatching { accountRegistry?.decryptApiHash(it) }.getOrNull() }
+                if (prevProfile != null && prevHash != null) {
+                    accountRegistry?.switchAccount(prevProfile.accountId)
+                    telegramClient.switchAccount(
+                        prevProfile.accountId,
+                        TelegramCredentials(prevProfile.apiId, prevHash)
+                    )
+                } else {
+                    val primaryCreds = runCatching { settingsRepository?.getTelegramCredentials() }.getOrNull()
+                    if (primaryCreds != null) {
+                        telegramClient.switchAccount(AccountDirectoryLayout.DEFAULT_ACCOUNT_ID, primaryCreds)
+                    }
+                }
+                MultiAccountSessionGuard.endAccountAuthFlow()
+            }
+        } else {
+            MultiAccountSessionGuard.endAccountAuthFlow()
+        }
+    }
 
     if (showAccountSheet && accountRegistry != null) {
         AccountSwitcherSheet(
@@ -115,6 +173,7 @@ fun SettingsScreen(
                     val hash = runCatching { accountRegistry.decryptApiHash(profile) }.getOrNull()
                     if (hash != null && telegramClient != null) {
                         if (profile.authStatus != AccountAuthStatus.READY) {
+                            previousAccountId = activeAccountId
                             MultiAccountSessionGuard.beginAccountAuthFlow()
                             loginAccountId = profile.accountId
                             loginError = null
@@ -197,8 +256,7 @@ fun SettingsScreen(
         AlertDialog(
             onDismissRequest = {
                 if (!busy) {
-                    loginAccountId = null
-                    showAddAccountDialog = false
+                    cancelAddAccountAuthFlow()
                 }
             },
             title = {
@@ -317,6 +375,7 @@ fun SettingsScreen(
                                     showAddAccountDialog = false
                                 } else {
                                     val saved = accountRegistry.saveOrUpdatePendingAccount(idInt, apiHashInput)
+                                    previousAccountId = activeAccountId
                                     MultiAccountSessionGuard.beginAccountAuthFlow()
                                     loginAccountId = saved.accountId
                                     if (telegramClient != null) {
@@ -395,9 +454,7 @@ fun SettingsScreen(
                 TextButton(
                     onClick = {
                         busy = false
-                        loginAccountId = null
-                        showAddAccountDialog = false
-                        MultiAccountSessionGuard.endAccountAuthFlow()
+                        cancelAddAccountAuthFlow()
                     }
                 ) { Text("Cancel") }
             }
@@ -410,22 +467,25 @@ fun SettingsScreen(
             settings = botPoolSettings,
             onDismiss = { showBotPoolSheet = false },
             onAddTokens = { tokens ->
-                scope.launch { botPoolRepository.addBots(activeAccountId, 0L, tokens) }
+                scope.launch { botPoolRepository.addBots(activeAccountId, storageChatId, tokens) }
             },
             onVerifyBot = { bot ->
                 scope.launch {
-                    val acc = activeAccount ?: return@launch
                     val client = botPoolClient ?: return@launch
-                    val apiHash = runCatching { accountRegistry?.decryptApiHash(acc) }.getOrNull()
+                    val creds = activeAccount?.let { acc ->
+                        runCatching { accountRegistry?.decryptApiHash(acc) }.getOrNull()
+                            ?.let { hash -> TelegramCredentials(acc.apiId, hash) }
+                    } ?: runCatching { settingsRepository?.getTelegramCredentials() }.getOrNull()
                         ?: return@launch
                     val token = runCatching { botPoolRepository.decryptToken(bot) }.getOrNull()
                         ?: return@launch
+                    val targetChatId = if (bot.chatId != 0L) bot.chatId else storageChatId
                     client.verifyBot(
                         accountId = activeAccountId,
-                        chatId = bot.chatId,
+                        chatId = targetChatId,
                         botId = bot.botId,
                         botToken = token,
-                        credentials = TelegramCredentials(acc.apiId, apiHash)
+                        credentials = creds
                     )
                 }
             },

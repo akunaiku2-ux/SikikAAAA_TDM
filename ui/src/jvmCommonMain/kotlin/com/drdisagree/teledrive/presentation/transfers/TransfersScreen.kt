@@ -125,8 +125,11 @@ fun TransfersScreen(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val koinScope = currentKoinScope()
     val aria2Controller = remember(koinScope) { koinScope.getOrNull<Aria2Controller>() }
+    val aria2Tasks by aria2Controller?.tasks?.collectAsStateWithLifecycle()
+        ?: remember { mutableStateOf(emptyList()) }
     val scope = androidx.compose.runtime.rememberCoroutineScope()
     var showAria2Sheet by remember { mutableStateOf(false) }
+    var aria2Error by remember { mutableStateOf<String?>(null) }
     var confirmClearFinished by remember { mutableStateOf(false) }
     var confirmCancelAll by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
@@ -135,7 +138,23 @@ fun TransfersScreen(
         Aria2AddDownloadSheet(
             onDismiss = { showAria2Sheet = false },
             onStartDownload = { source, mode, encrypt ->
-                scope.launch { aria2Controller.addDownload(source, mode, encrypt) }
+                scope.launch {
+                    aria2Controller.addDownload(source, mode, encrypt)
+                        .onFailure { e -> aria2Error = e.message ?: "Failed to start Aria2 download" }
+                }
+            }
+        )
+    }
+
+    aria2Error?.let { err ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { aria2Error = null },
+            title = { Text("Aria2 Error") },
+            text = { Text(err) },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = { aria2Error = null }) {
+                    Text("OK")
+                }
             }
         )
     }
@@ -253,7 +272,7 @@ fun TransfersScreen(
         }
     ) { padding ->
         val isEmpty = state.active.isEmpty() && state.paused.isEmpty() &&
-                state.failed.isEmpty() && state.completed.isEmpty()
+                state.failed.isEmpty() && state.completed.isEmpty() && aria2Tasks.isEmpty()
         if (isEmpty && !state.loading) {
             EmptyState(
                 icon = Icons.Outlined.SwapVert,
@@ -304,6 +323,77 @@ fun TransfersScreen(
                 contentPadding = padding.add(horizontal = 16.dp, top = 16.dp, bottom = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
+                if (aria2Tasks.isNotEmpty() && aria2Controller != null) {
+                    item(key = "header-aria2") {
+                        Text(
+                            text = "Aria2 Downloads (${aria2Tasks.size})",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+                        )
+                    }
+                    items(aria2Tasks, key = { "aria2-${it.gid}" }) { task ->
+                        androidx.compose.material3.Surface(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp)) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = task.fileName,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                        val speedKb = task.downloadSpeedBytesPerSec / 1024L
+                                        val pct = if (task.totalBytes > 0L) {
+                                            ((task.completedBytes * 100L) / task.totalBytes).coerceIn(0L, 100L)
+                                        } else {
+                                            0L
+                                        }
+                                        val subtitle = buildString {
+                                            append(task.status.name)
+                                            if (task.totalBytes > 0L) append(" · $pct%")
+                                            if (speedKb > 0L) append(" · ${speedKb} KB/s")
+                                            task.errorMessage?.let { append(" · $it") }
+                                        }
+                                        Text(
+                                            text = subtitle,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            maxLines = 1,
+                                            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (task.status == com.drdisagree.teledrive.domain.model.Aria2TaskStatus.ACTIVE) {
+                                        IconButton(onClick = { scope.launch { aria2Controller.pause(task.gid) } }) {
+                                            Icon(Icons.Filled.Pause, contentDescription = "Pause")
+                                        }
+                                    } else if (task.status == com.drdisagree.teledrive.domain.model.Aria2TaskStatus.PAUSED) {
+                                        IconButton(onClick = { scope.launch { aria2Controller.resume(task.gid) } }) {
+                                            Icon(Icons.Filled.PlayArrow, contentDescription = "Resume")
+                                        }
+                                    }
+                                    IconButton(onClick = { scope.launch { aria2Controller.remove(task.gid) } }) {
+                                        Icon(Icons.Filled.Close, contentDescription = "Remove")
+                                    }
+                                }
+                                if (task.totalBytes > 0L && task.status == com.drdisagree.teledrive.domain.model.Aria2TaskStatus.ACTIVE) {
+                                    Spacer(Modifier.height(6.dp))
+                                    androidx.compose.material3.LinearProgressIndicator(
+                                        progress = { (task.completedBytes.toFloat() / task.totalBytes.toFloat()).coerceIn(0f, 1f) },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 section("active", activeTitle, state.active, state.activeTotal) { transfer ->
                     TransferRow(
                         transfer = transfer,
