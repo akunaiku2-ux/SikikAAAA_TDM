@@ -16,9 +16,6 @@ interface TelegramClient {
     /** Safe to call repeatedly. */
     suspend fun start(credentials: TelegramCredentials)
 
-    /** Switches TDLib to an isolated per-account directory and starts/resumes auth. */
-    suspend fun switchAccount(accountId: String, credentials: TelegramCredentials) = start(credentials)
-
     /** Scanning every chat is skipped once a name search finds all of [knownChatIds]. */
     suspend fun listStorageChannels(knownChatIds: List<Long> = emptyList()): List<StorageChannel>
 

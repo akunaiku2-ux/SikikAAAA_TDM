@@ -2,9 +2,7 @@ package com.drdisagree.teledrive.data.repository
 
 import com.drdisagree.teledrive.core.telegram.TelegramSession
 import com.drdisagree.teledrive.data.remote.telegram.ManifestCodec
-import com.drdisagree.teledrive.domain.repository.AccountRegistry
 import com.drdisagree.teledrive.domain.repository.BackupRepository
-import com.drdisagree.teledrive.domain.repository.BotPoolRepository
 import com.drdisagree.teledrive.domain.repository.CacheRepository
 import com.drdisagree.teledrive.domain.repository.ChannelRepository
 import com.drdisagree.teledrive.domain.repository.ExclusionRepository
@@ -45,6 +43,4 @@ val repositoryModule = module {
     singleOf(::ChannelRepositoryImpl) bind ChannelRepository::class
     singleOf(::CacheRepositoryImpl) bind CacheRepository::class
     singleOf(::KeyBackupRepositoryImpl) bind KeyBackupRepository::class
-    single<AccountRegistry> { DataStoreAccountRegistry(get(), get()) }
-    single<BotPoolRepository> { DataStoreBotPoolRepository(get(), get()) }
 }

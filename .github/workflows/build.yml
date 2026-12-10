@@ -1,16 +1,18 @@
-name: Build Android arm64-v8a
+name: Build
 
 on:
   push:
-    branches: ["**"]
+    branches: [master]
     paths-ignore:
       - "**.md"
+      - "**.yml"
       - LICENSE
       - .github/screenshots/**
       - website/**
   pull_request:
     paths-ignore:
       - "**.md"
+      - "**.yml"
       - LICENSE
       - .github/screenshots/**
       - website/**
@@ -22,122 +24,172 @@ concurrency:
 
 jobs:
   android:
-    name: Android arm64-v8a
+    name: Android
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 21
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
 
-      - name: Run unit tests
-        run: |
-          set -o pipefail
-          ./gradlew testDebugUnitTest 2>&1 | tee gradle-test.log || {
-            echo "::error::$(grep -E '^e: |FAILURE:|FAILED|Exception' gradle-test.log | tail -n 15 | tr '\n' ' ')"
-            exit 1
-          }
-
-      - name: Restore cached libaria2c.so (arm64-v8a)
-        id: aria2-cache
-        uses: actions/cache@v4
-        with:
-          path: android/src/main/jniLibs/arm64-v8a/libaria2c.so
-          key: aria2-arm64-${{ hashFiles('scripts/build_aria2_arm64.sh') }}
-
-      - name: Cross-compile libaria2c.so (arm64-v8a)
-        if: steps.aria2-cache.outputs.cache-hit != 'true'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y autoconf automake libtool pkg-config make perl xz-utils curl file binutils
-          bash scripts/build_aria2_arm64.sh
+      - name: Unit tests
+        run: ./gradlew testDebugUnitTest
 
       - name: Build FFmpeg audio decoder
         uses: ./.github/actions/build-ffmpeg-decoder
 
-      - name: Decode keystore (if configured)
-        id: keystore
-        env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 || secrets.KEYSTORE }}
-        run: |
-          if [ -n "$KEYSTORE_B64" ]; then
-            echo "$KEYSTORE_B64" | base64 -d > "$RUNNER_TEMP/keystore.jks"
-            echo "file=$RUNNER_TEMP/keystore.jks" >> "$GITHUB_OUTPUT"
-          else
-            echo "No keystore secret configured; building unsigned release fallback."
-            echo "file=" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Decode keystore
+        if: ${{ github.event_name != 'pull_request' }}
+        run: echo "${{ secrets.KEYSTORE }}" | base64 -d > "$RUNNER_TEMP/keystore.jks"
 
-      - name: Assemble Debug & Release APKs (arm64-v8a only)
+      - name: Assemble debug APKs
         env:
-          KEYSTORE_FILE: ${{ steps.keystore.outputs.file }}
+          KEYSTORE_FILE: ${{ github.event_name != 'pull_request' && format('{0}/keystore.jks', runner.temp) || '' }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: |
-          ./gradlew :android:assembleDebug :android:assembleRelease -PwithFfmpegDecoder
+        run: ./gradlew :android:assembleDebug -PwithFfmpegDecoder -PsplitAbis=false
 
-      - name: Verify APK ABI exclusivity (arm64-v8a only) & native libs
-        run: |
-          set -euo pipefail
-          DEBUG_APK="$(find android/build/outputs/apk/debug -name '*.apk' | head -1)"
-          RELEASE_APK="$(find android/build/outputs/apk/release -name '*.apk' | head -1)"
-          test -n "$DEBUG_APK"
-          test -n "$RELEASE_APK"
-
-          for APK in "$DEBUG_APK" "$RELEASE_APK"; do
-            echo "==> Inspecting $APK"
-            unzip -l "$APK" | grep 'lib/' || true
-            unzip -l "$APK" | grep -q 'lib/arm64-v8a/libtdjni.so'
-            unzip -l "$APK" | grep -q 'lib/arm64-v8a/libaria2c.so'
-            if unzip -l "$APK" | grep -E 'lib/(armeabi-v7a|x86|x86_64)/'; then
-              echo "ERROR: Non-arm64-v8a native library found in $APK!" >&2
-              exit 1
-            fi
-          done
-
-          TMP_CHECK="$(mktemp -d)"
-          unzip -p "$DEBUG_APK" lib/arm64-v8a/libaria2c.so > "$TMP_CHECK/libaria2c.so"
-          test -s "$TMP_CHECK/libaria2c.so"
-          file "$TMP_CHECK/libaria2c.so"
-          file "$TMP_CHECK/libaria2c.so" | grep -qi 'aarch64'
-          readelf -h "$TMP_CHECK/libaria2c.so" | grep -E 'Class:|Machine:'
-
-      - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
-          name: TeleDrive-Custom-arm64-v8a-debug
-          path: android/build/outputs/apk/debug/*.apk
+          name: TeleDrive-android
+          path: android/build/outputs/apk/debug/*-universal-debug.apk
           if-no-files-found: error
 
-      - name: Upload Release APK
-        uses: actions/upload-artifact@v4
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
         with:
-          name: TeleDrive-Custom-arm64-v8a-release
-          path: android/build/outputs/apk/release/*.apk
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Desktop tests
+        run: ./gradlew :desktop:test
+
+      - name: Cache VLC natives
+        uses: actions/cache@v6
+        with:
+          path: desktop/build/vlc
+          key: vlc-natives-${{ hashFiles('desktop/build.gradle.kts') }}
+
+      - name: Package installer
+        run: ./gradlew :desktop:packageMsi -PciBuild
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TeleDrive-windows
+          path: desktop/build/compose/binaries/main/msi/*.msi
           if-no-files-found: error
 
-      - name: Publish GitHub Release (arm64-v8a APKs)
-        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-        uses: softprops/action-gh-release@v2
-        with:
-          tag_name: v1.7.1-custom-arm64
-          name: TeleDrive Custom v1.7.1 (arm64-v8a)
-          body: |
-            Custom Android `arm64-v8a` build with:
-            - Multi-Account Telegram (`API_ID` + `API_HASH` per account, auto-save, switcher)
-            - Channel Admin Multi-Bot Pool (TDLib MTProto)
-            - Built-in Aria2 Download Engine (`libaria2c.so` `arm64-v8a`)
-            - Media3 FFmpeg audio decoder
+  linux:
+    name: Linux
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
 
-            **Install tip:** Use the `debug` APK for direct installation (pre-signed with debug key), or sign the `release` APK with your own keystore.
-          draft: false
-          files: |
-            android/build/outputs/apk/debug/*.apk
-            android/build/outputs/apk/release/*.apk
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Desktop tests
+        run: ./gradlew :desktop:test
+
+      - name: Package .deb
+        run: ./gradlew :desktop:packageDebUser
+
+      - name: Verify the declared dependencies resolve
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./desktop/build/deb/*.deb
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TeleDrive-linux
+          path: desktop/build/deb/*.deb
+          if-no-files-found: error
+
+  appimage:
+    name: Linux AppImage
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Install packaging tools and libVLC
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y desktop-file-utils patchelf \
+            libvlc5 libvlccore9 vlc-plugin-base vlc-plugin-video-output
+          curl -fsSL -o "$RUNNER_TEMP/appimagetool" \
+            https://github.com/AppImage/appimagetool/releases/download/1.9.0/appimagetool-x86_64.AppImage
+          curl -fsSL -o "$RUNNER_TEMP/linuxdeploy" \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-x86_64.AppImage
+          chmod +x "$RUNNER_TEMP/appimagetool" "$RUNNER_TEMP/linuxdeploy"
+
+      - name: Package AppImage
+        env:
+          APPIMAGE_EXTRACT_AND_RUN: 1
+        run: >-
+          ./gradlew :desktop:packageAppImage
+          -Pappimagetool="$RUNNER_TEMP/appimagetool"
+          -Plinuxdeploy="$RUNNER_TEMP/linuxdeploy"
+
+      - name: Verify the AppImage carries its launcher and libVLC
+        run: |
+          cd "$RUNNER_TEMP"
+          "$GITHUB_WORKSPACE"/desktop/build/appimage/*.AppImage --appimage-extract > /dev/null
+          test -x squashfs-root/AppRun
+          test -x squashfs-root/bin/TeleDrive
+          test -f squashfs-root/lib/app/TeleDrive.cfg
+          test -f squashfs-root/usr/lib/libvlc.so.5
+          test -f squashfs-root/usr/lib/vlc/plugins/video_output/libvmem_plugin.so
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TeleDrive-linux-appimage
+          path: desktop/build/appimage/*.AppImage
+          if-no-files-found: error
+
+  macos:
+    name: macOS
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Desktop tests
+        run: ./gradlew :desktop:test
+
+      - name: Package .dmg
+        run: ./gradlew :desktop:packageDmg
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: TeleDrive-macos
+          path: desktop/build/compose/binaries/main/dmg/*.dmg
+          if-no-files-found: error

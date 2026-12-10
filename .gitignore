@@ -9,5 +9,3 @@ build/
 .cxx
 local.properties
 .kotlin
-android/src/main/jniLibs/arm64-v8a/libaria2c.so
-

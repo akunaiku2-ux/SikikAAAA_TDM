@@ -6,7 +6,6 @@ import android.net.NetworkCapabilities
 import android.os.Build
 import android.util.Base64
 import com.drdisagree.teledrive.BuildConfig
-import com.drdisagree.teledrive.core.account.AccountDirectoryLayout
 import com.drdisagree.teledrive.core.common.SafeLog
 import com.drdisagree.teledrive.domain.model.Country
 import com.drdisagree.teledrive.domain.model.LinkMetadata
@@ -64,9 +63,6 @@ class TdLibTelegramClient(
     private var credentials: TelegramCredentials? = null
 
     @Volatile
-    private var currentAccountId: String = AccountDirectoryLayout.DEFAULT_ACCOUNT_ID
-
-    @Volatile
     private var parametersReady = false
 
     @Volatile
@@ -105,20 +101,6 @@ class TdLibTelegramClient(
                 parametersReady = false
                 client = createClient()
             }
-        }
-    }
-
-    override suspend fun switchAccount(accountId: String, credentials: TelegramCredentials) {
-        clientMutex.withLock {
-            signingOut = true
-            client?.let { existing -> runCatching { existing.send(TdApi.Close()) { } } }
-            client = null
-            currentAccountId = accountId
-            this.credentials = credentials
-            parametersReady = false
-            databaseDropped = false
-            _authState.value = TelegramAuthState.Initializing
-            client = createClient()
         }
     }
 
@@ -237,17 +219,11 @@ class TdLibTelegramClient(
             _authState.value = TelegramAuthState.Failed("Telegram client did not start")
             return
         }
-        val base = if (currentAccountId == AccountDirectoryLayout.DEFAULT_ACCOUNT_ID) {
-            File(context.filesDir, "tdlib")
-        } else {
-            File(AccountDirectoryLayout.tdlibRootDir(context.filesDir.absolutePath, currentAccountId))
-        }
-        val dbDir = File(base, "db").apply { mkdirs() }
-        val filesDir = File(base, "files").apply { mkdirs() }
+        val base = File(context.filesDir, "tdlib")
         val parameters = TdApi.SetTdlibParameters().apply {
             useTestDc = false
-            databaseDirectory = dbDir.absolutePath
-            filesDirectory = filesDir.absolutePath
+            databaseDirectory = File(base, "db").absolutePath
+            filesDirectory = File(base, "files").absolutePath
             databaseEncryptionKey = databaseKeyProvider.databaseKey()
             useFileDatabase = true
             useChatInfoDatabase = true
