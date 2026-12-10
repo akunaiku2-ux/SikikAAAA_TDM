@@ -130,7 +130,7 @@ class TdLibBotPoolManager(
                 val content = TdApi.InputMessageDocument(inputFile, thumb, true, formattedCaption)
                 val sent = sendTd<TdApi.Message>(
                     session.client,
-                    TdApi.SendMessage(chatId, 0L, null, null, null, content)
+                    TdApi.SendMessage(chatId, null, null, null, null, content)
                 )
                 val doc = (sent.content as? TdApi.MessageDocument)?.document
                 val remoteId = doc?.document?.remote?.id.orEmpty()
@@ -142,12 +142,12 @@ class TdLibBotPoolManager(
                             chatId = chatId,
                             messageId = sent.id,
                             remoteFileId = remoteId,
-                            remoteUniqueId = remoteUniqueId,
+                            uniqueFileId = remoteUniqueId,
                             fileName = fileName,
                             mimeType = mimeType,
-                            size = size,
+                            sizeBytes = size,
                             caption = caption,
-                            dateSeconds = sent.date.toLong()
+                            dateSeconds = sent.date
                         )
                     )
                 )
@@ -204,7 +204,7 @@ class TdLibBotPoolManager(
                 trySend(
                     TelegramDownloadEvent.Completed(
                         localPath = downloaded.local.path,
-                        size = downloaded.size
+                        sizeBytes = downloaded.size
                     )
                 )
                 scheduler.releaseBot(bot.botId)
