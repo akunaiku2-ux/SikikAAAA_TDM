@@ -80,18 +80,20 @@ jobs:
             echo "file=" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Assemble release APK
+      - name: Assemble Debug & Release APKs
         env:
           KEYSTORE_FILE: ${{ steps.keystore.outputs.file }}
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
-        run: ./gradlew :android:assembleRelease -PwithFfmpegDecoder
+        run: ./gradlew :android:assembleDebug :android:assembleRelease -PwithFfmpegDecoder
 
       - uses: actions/upload-artifact@v4
         with:
-          name: TeleDrive-Custom-arm64-v8a-release
-          path: android/build/outputs/apk/release/*.apk
+          name: TeleDrive-Custom-arm64-v8a-apks
+          path: |
+            android/build/outputs/apk/debug/*.apk
+            android/build/outputs/apk/release/*.apk
           if-no-files-found: error
 
   publish:
@@ -104,14 +106,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: TeleDrive-Custom-arm64-v8a-release
+          name: TeleDrive-Custom-arm64-v8a-apks
           path: artifacts
 
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ needs.version.outputs.tag }}
-          name: TeleDrive Custom ${{ needs.version.outputs.tag }}
+          name: TeleDrive Custom ${{ needs.version.outputs.tag }} (arm64-v8a)
           target_commitish: ${{ needs.version.outputs.sha }}
-          draft: true
+          draft: false
           files: |
+            artifacts/**/*.apk
             artifacts/*.apk
